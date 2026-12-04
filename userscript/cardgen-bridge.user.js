@@ -105,7 +105,7 @@
     if (!cardRes || cardRes.code !== 0) throw new Error(`B 站 card 接口返回 ${cardRes?.code ?? '?'} ${cardRes?.message || ''}`);
     const card = cardRes.data?.card || {};
     const followers = Number(cardRes.data?.follower != null ? cardRes.data.follower : card.fans ?? 0) || 0;
-    const videos = Number(card.archive_count ?? 0) || 0;
+    const videos = Number(cardRes.data?.archive_count ?? 0) || 0;
     const name = card.name || `UID ${mid}`;
     const face = normalizeFace(card.face);
 
