@@ -5,7 +5,7 @@
 // @version      1.0.0
 // @description  给「100B 卡面工坊」提供跨域能力：按 B 站 mid 拉取公开主播数据；在 laplace.live/100bv 自动镜像游戏存档，供生成器「从游戏同步」。
 // @author       -
-// @match        *://*/*
+// @match        https://yandujun363.github.io/100bv-cardgen/*
 // @match        https://laplace.live/100bv*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
