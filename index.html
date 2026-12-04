@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-CN" data-cardgen-app="1">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="cardgen-app" content="100bv-cardgen" />
+    <meta name="theme-color" content="#12101d" />
+    <title>100B 卡面工坊</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./css/app.css" />
+  </head>
+  <body>
+    <div class="bg-ornament" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">100B</div>
+        <div class="brand-text">
+          <h1>卡面工坊</h1>
+          <p>100B VTubers · 卡面生成 / 翻牌预览 / PNG &amp; 视频导出</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="btnSound" class="ghost sound-toggle" type="button">🔊 音效已开</button>
+        <button id="bridgeStatus" class="bridge-pill warn" type="button">检测油猴脚本…</button>
+        <button id="btnHelp" class="ghost" type="button">部署说明</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="preview-col">
+        <div class="stage" id="stage">
+          <div class="stage-glow" aria-hidden="true"></div>
+          <canvas id="cardCanvas" width="600" height="920" aria-label="卡面预览"></canvas>
+          <canvas id="fxCanvas" aria-hidden="true"></canvas>
+          <div class="stage-meta" id="stageMeta">预览 600 × 920</div>
+        </div>
+
+        <div class="preview-actions">
+          <button id="btnReplay" class="primary" type="button">▶ 重播翻牌</button>
+          <button id="btnPng" type="button">导出 PNG</button>
+          <button id="btnVideo" type="button">导出视频</button>
+        </div>
+        <div class="progress" id="progress" hidden>
+          <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+          <span id="progressText"></span>
+        </div>
+        <label class="check">
+          <input id="chkEffects" type="checkbox" />
+          预览光效（流光/光晕，较卡；导出 PNG 时自动开启）
+        </label>
+        <p class="tip">
+          卡面按游戏的 300×460 设计稿 1:1 排版，档位 / 等级 / 排名和游戏一致。<br />
+          预览只保留翻牌：卡背翻到卡面，翻完就是定妆照；导出 PNG 是完整光效的定妆照。<br />
+          视频导出是实时录制，<strong>必须保持本页面在前台</strong>。
+        </p>
+      </section>
+
+      <section class="editor-col">
+        <div class="panel">
+          <div class="form-head">
+            <span>真卡 · B 站主播</span>
+            <small>按粉丝数自动算档位 / 等级</small>
+          </div>
+          <div id="realForm" class="form">
+            <label class="field span2">
+              <span>B 站 mid / 空间链接</span>
+              <div class="inline">
+                <input id="midInput" inputmode="numeric" placeholder="11073 或 https://space.bilibili.com/11073" />
+                <button id="btnFillBili" class="mini bridge-only" type="button">从 B 站填充</button>
+              </div>
+              <small class="hint" id="fillHint">需要安装油猴桥接脚本；未安装时此按钮会隐藏。</small>
+            </label>
+            <label class="field"><span>昵称</span><input id="nameInput" maxlength="100" /></label>
+            <label class="field"><span>粉丝数</span><input id="followersInput" inputmode="numeric" /></label>
+            <label class="field span2"><span>头像地址（/bfs/... 或完整 URL）</span><input id="faceInput" /></label>
+            <label class="field"><span>舰长数</span><input id="guardsInput" inputmode="numeric" /></label>
+            <label class="field"><span>投稿数</span><input id="videosInput" inputmode="numeric" /></label>
+            <label class="field"><span>所属团体（可空）</span><input id="groupInput" maxlength="120" /></label>
+            <label class="field"><span>直播间号</span><input id="roomInput" inputmode="numeric" /></label>
+            <div class="field"><span>档位（按粉丝数自动）</span><div class="readonly" id="tierReal">—</div></div>
+            <div class="field"><span>等级（自动）</span><div class="readonly" id="levelReal">—</div></div>
+          </div>
+
+          <div class="form-actions">
+            <button id="btnSave" class="primary" type="button">存入卡库</button>
+            <button id="btnCopyCode" type="button">复制礼物码</button>
+            <button id="btnCopyJson" type="button">复制 JSON</button>
+            <button id="btnDemo" class="ghost" type="button">载入示例</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>卡库 <span id="libCount" class="badge">0</span></h2>
+            <div class="inline">
+              <button id="btnSyncSave" class="mini bridge-only" type="button">从游戏同步</button>
+              <button id="btnImportJson" class="mini" type="button">导入 JSON</button>
+              <input id="fileInput" type="file" accept="application/json,.json" hidden />
+            </div>
+          </div>
+          <div class="inline lib-search">
+            <input id="libSearch" placeholder="搜索昵称 / uid / 档位" />
+            <button id="btnClearLib" class="mini danger" type="button">清空</button>
+          </div>
+          <div id="libGrid" class="lib-grid"></div>
+          <p id="libEmpty" class="empty">卡库是空的。做一张卡，点「存入卡库」。</p>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h2>导出设置</h2></div>
+          <div class="form">
+            <label class="field">
+              <span>图片倍率</span>
+              <select id="pngScale">
+                <option value="1">1×（600 × 920）</option>
+                <option value="2" selected>2×（1200 × 1840）</option>
+                <option value="3">3×（1800 × 2760）</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>视频尺寸</span>
+            <select id="videoSize">
+              <option value="720x1280">720 × 1280</option>
+              <option value="1080x1920" selected>1080 × 1920</option>
+              <option value="1440x2560">1440 × 2560</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>视频帧率</span>
+            <select id="videoFps">
+              <option value="30" selected>30 fps</option>
+              <option value="60">60 fps</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>视频时长</span>
+            <select id="videoDuration">
+              <option value="auto" selected>自动（按档位，约 2.6~3.2 秒）</option>
+              <option value="4">4 秒</option>
+              <option value="5">5 秒</option>
+            </select>
+          </label>
+
+          <div class="warn-box">
+            <strong>⚠ 导出视频必须保持页面在前台</strong>
+            <p>
+              视频是实时录屏（MediaRecorder）：浏览器只录制当前真实绘制出来的画面。切到别的标签页、最小化窗口或锁屏，
+              页面绘制会被浏览器暂停，录出来会是静止画面或中途截断。
+              录制只有 3 秒左右，请留在这个页面看完；页面不在前台时视频按钮会被禁用。
+            </p>
+          </div>
+          <p class="tip">
+            PNG 导出的是定妆照：流光、档位辉光和盖章，卡面圆角外透明，方便贴到别的背景上。
+            视频在支持 MP4 的浏览器导出 MP4，其余情况导出 WebM；音效开着时视频自带音轨。
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" aria-live="polite"></div>
+
+    <dialog id="recDialog" class="help-dialog">
+      <form method="dialog">
+        <h2>准备录制视频</h2>
+        <ul class="rec-warn">
+          <li>录制是实时录屏，<strong>必须保持本页面在前台</strong>；</li>
+          <li>不要切标签页、不要最小化、不要锁屏，也不要让窗口被其它窗口完全盖住太久；</li>
+          <li>录制约 3 秒，结束后自动下载，中途切走会中止并丢弃结果。</li>
+        </ul>
+        <p>音效开关会决定视频是否带音轨；浏览器支持 MP4 时导出 MP4，否则导出 WebM。</p>
+        <div class="inline">
+          <button value="cancel" type="submit">取消</button>
+          <button class="primary" value="start" type="submit">开始录制</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="helpDialog" class="help-dialog">
+      <form method="dialog">
+        <h2>部署 / 安装油猴桥接</h2>
+        <ol>
+          <li>把 <code>100bv-cardgen/</code> 整个目录丢到任意静态托管（GitHub Pages、Netlify、Nginx 都行）。</li>
+          <li>本地预览：在该目录执行 <code>python3 -m http.server 8080</code>，打开 <code>http://localhost:8080</code>。</li>
+          <li>安装 <code>userscript/cardgen-bridge.user.js</code>（Tampermonkey / Violentmonkey）。脚本默认 <code>@match *://*/*</code>，只在带 <code>data-cardgen-app</code> 的页面启用，不会动别的网站。</li>
+          <li>脚本装好后刷新本页，右上角会显示「油猴已连接」，一键填充按钮才会出现。</li>
+          <li>想从游戏同步：先在装了脚本的浏览器里打开 <code>laplace.live/100bv</code>，脚本会把存档镜像到 GM 存储；再回本页点「从游戏同步」。</li>
+          <li>导出视频时不要切走标签页：录制用的是 MediaRecorder，后台标签不绘制画面。</li>
+        </ol>
+        <p>数据只存在浏览器 IndexedDB 和 GM 存储里；没有后端，也不会上传。</p>
+        <div class="inline"><button class="primary" value="close">知道了</button></div>
+      </form>
+    </dialog>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
