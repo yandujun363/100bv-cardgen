@@ -396,9 +396,27 @@ export function rosterRank(followers) {
   return lo + 1;
 }
 
-/** 游戏里卡面页脚显示的排名。 */
-export function cardRank(card) {
+/**
+ * 免名单排名：只用粉丝数走 oR(oP(f))，不叠加玩家名单上的真人占位。
+ *
+ * 也就是“假设这一级只有他一个人”时的位置。和游戏显示的差距就是名单里比他粉丝多的人数，
+ * 名单越大差得越多：这份 9,057 人的快照下，头部差 0~几十，中段差几百，
+ * 到 1 万粉以下就是差满 9,000 左右；换算成百分比仍然很小。
+ */
+export function formulaRank(followers) {
+  const f = Math.max(0, Number(followers) || 0);
+  return Math.max(1, Math.min(1e11, 1 + generatedRankCount(followersToRank(f))));
+}
+
+/**
+ * 卡面页脚显示的排名。
+ *
+ * mode = 'formula' 时不需要玩家名单（data/roster.json），只用公式；
+ * mode = 'roster' 时优先用名单快照，名单没加载就自动退回公式。
+ */
+export function cardRank(card, mode = 'roster') {
   const f = Math.max(0, Number(card.followers) || 0);
+  if (mode === 'formula' || !rosterFollowers || !rosterFollowers.length) return formulaRank(f);
   const global = followersToRank(f);
   // rosterRank 返回的是“上面的人数 + 1”，公式里要的是纯人数
   const above = Math.max(0, (rosterRank(f) ?? 1) - 1);

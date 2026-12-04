@@ -15,12 +15,14 @@ import {
   cardKey,
   cardRank,
   faceUrl,
+  formulaRank,
   formatCompact,
   formatFull,
   giftCode,
   makeDefaultRealCard,
   normalizeCard,
   parseMid,
+  rosterSize,
   setRoster,
 } from './card.js';
 import { BASE_W, BASE_H, DESIGN_W, DESIGN_H, CardRenderer, finalState, flipDuration, flipState, videoClip } from './renderer.js';
@@ -52,6 +54,7 @@ const state = {
     videoFps: 30,
     videoDuration: 'auto',
     sound: true,
+    rankMode: 'roster',
   },
   faceUrl: '',
   faceImage: null,
@@ -171,8 +174,13 @@ async function copyText(text) {
   }
 }
 
+/** 实际生效的排名口径：选了免名单、或名单没加载成功，都退回公式。 */
+function rankModeActive() {
+  return state.settings.rankMode === 'formula' || !state.rosterLoaded ? 'formula' : 'roster';
+}
+
 function rankFor(card) {
-  return cardRank(card);
+  return cardRank(card, rankModeActive());
 }
 
 /* ------------------------------------------------------------------ 表单读写 */
@@ -225,11 +233,38 @@ function updateRealDisplays(card) {
   $('#tierReal').textContent = card.tier;
   $('#tierReal').style.color = style.tier;
   $('#levelReal').textContent = String(card.level);
+  updateRankDisplays(card);
+}
+
+/**
+ * 排名显示 + 口径提示。
+ * 公式口径下顺带给出名单口径的数字，方便看两者差多少。
+ */
+function updateRankDisplays(card) {
+  const mode = rankModeActive();
+  const formula = formulaRank(card.followers);
+  const roster = rosterSize();
+  const el = $('#rankReal');
+  const hint = $('#rankHint');
+  if (el) el.textContent = `${formatFull(card.rank)} · ${mode === 'formula' ? '公式' : '名单'}`;
+  if (!hint) return;
+  const wantRoster = state.settings.rankMode !== 'formula';
+  if (mode === 'formula' && wantRoster) {
+    // 选了名单优先但文件没拿到：不要让人以为还是名单口径
+    hint.textContent = `选了名单优先，但没加载到 data/roster.json，暂时按公式算：${formatFull(formula)}。把文件放回去刷新即可。`;
+  } else if (mode === 'formula') {
+    hint.textContent = roster
+      ? `公式排名 ${formatFull(formula)}；名单口径会是 ${formatFull(cardRank(card, 'roster'))}。免名单模式不加载 data/roster.json，数字会偏小（最多约 ${formatFull(roster)} 位）。`
+      : '免名单模式：只用粉丝数公式，不需要 data/roster.json；数字会比游戏显示偏小（名单里比他粉丝多的人数没算进去）。';
+  } else {
+    hint.textContent = `名单快照 ${formatFull(roster)} 人（data/roster.json）；换公式口径是 ${formatFull(formula)}。名单更新前，名次可能差几位。`;
+  }
 }
 
 function updateStageMeta(card) {
   const scale = state.settings.pngScale || 2;
-  $('#stageMeta').textContent = `${card.tier} · ${formatCompact(card.followers)} 粉 · 预览 ${BASE_W}×${BASE_H} · PNG ${BASE_W * scale}×${BASE_H * scale}`;
+  const modeTag = rankModeActive() === 'formula' ? ' · 排名按公式' : '';
+  $('#stageMeta').textContent = `${card.tier} · ${formatCompact(card.followers)} 粉${modeTag} · 预览 ${BASE_W}×${BASE_H} · PNG ${BASE_W * scale}×${BASE_H * scale}`;
   document.title = `100B 卡面工坊 · ${card.name || '卡面'}`;
 }
 
@@ -632,6 +667,7 @@ function saveSettingsSoon() {
   state.settings.videoFps = Number($('#videoFps').value) || 30;
   state.settings.videoDuration = $('#videoDuration').value;
   state.settings.sound = audio.enabled;
+  state.settings.rankMode = $('#rankMode').value === 'formula' ? 'formula' : 'roster';
   db.setKV('settings', state.settings).catch(() => {});
   updateStageMeta(collectDraft());
 }
@@ -755,8 +791,11 @@ async function loadSettings() {
     videoFps: 30,
     videoDuration: 'auto',
     sound: true,
+    rankMode: 'roster',
     ...(saved || {}),
   };
+  state.settings.rankMode = state.settings.rankMode === 'formula' ? 'formula' : 'roster';
+  if ($('#rankMode')) $('#rankMode').value = state.settings.rankMode;
   $('#pngScale').value = String(state.settings.pngScale || 2);
   $('#chkEffects').checked = !!state.settings.previewEffects;
   $('#videoSize').value = VIDEO_SIZES[state.settings.videoSize] ? state.settings.videoSize : '1080x1920';
@@ -782,16 +821,35 @@ async function loadFonts() {
   }
 }
 
+/**
+ * 玩家名单快照：只在名单口径下加载，免名单模式完全不下载这 1MB。
+ * 文件缺失 / 请求失败不会报错，自动退回公式排名。
+ */
 async function loadRoster() {
+  if (state.settings.rankMode === 'formula') {
+    state.rosterLoaded = false;
+    return false;
+  }
+  if (state.rosterLoaded) return true;
   try {
-    const r = await fetch('./data/roster.json', { cache: 'force-cache' });
+    // 用 default：浏览器照常 HTTP 缓存，但不会把以前的 404 一直当成结果
+    const r = await fetch('./data/roster.json', { cache: 'default' });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const json = await r.json();
-    setRoster(json.rows || []);
+    const rows = json.rows || [];
+    if (!rows.length) throw new Error('名单为空');
+    setRoster(rows);
     state.rosterLoaded = true;
+    return true;
   } catch {
     state.rosterLoaded = false;
+    return false;
   }
+}
+
+async function ensureRoster() {
+  if (state.rosterLoaded) return true;
+  return loadRoster();
 }
 
 /* ------------------------------------------------------------------ 事件绑定 */
@@ -832,6 +890,22 @@ function bindUI() {
     updateSoundButton();
     saveSettingsSoon();
     toast(audio.enabled ? '音效已开启' : '音效已关闭（导出的视频也不会带音轨）');
+  });
+  $('#rankMode').addEventListener('change', async () => {
+    saveSettingsSoon();
+    const hint = $('#rankHint');
+    if (state.settings.rankMode === 'roster') {
+      if (hint) hint.textContent = '正在加载玩家名单…';
+      const ok = await ensureRoster();
+      if (!ok) toast('名单没加载成功，排名暂时按公式算', 'error');
+    }
+    await reloadCards();
+    refreshAll(false);
+    toast(
+      rankModeActive() === 'formula'
+        ? '排名口径：免名单（只用公式）'
+        : '排名口径：名单优先（已加载玩家名单快照）'
+    );
   });
   for (const sel of ['#videoSize', '#videoFps', '#videoDuration']) {
     $(sel).addEventListener('change', () => {

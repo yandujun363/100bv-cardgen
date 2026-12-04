@@ -80,6 +80,15 @@
             <label class="field"><span>直播间号</span><input id="roomInput" inputmode="numeric" /></label>
             <div class="field"><span>档位（按粉丝数自动）</span><div class="readonly" id="tierReal">—</div></div>
             <div class="field"><span>等级（自动）</span><div class="readonly" id="levelReal">—</div></div>
+            <div class="field"><span>排名（自动）</span><div class="readonly" id="rankReal">—</div></div>
+            <label class="field span2">
+              <span>排名口径</span>
+              <select id="rankMode">
+                <option value="roster" selected>名单优先：用玩家名单快照算（更接近游戏显示）</option>
+                <option value="formula">免名单：只用粉丝数公式，不需要 data/roster.json</option>
+              </select>
+              <small class="hint" id="rankHint">-</small>
+            </label>
           </div>
 
           <div class="form-actions">
@@ -154,6 +163,14 @@
           <p class="tip">
             PNG 导出的是定妆照：流光、档位辉光和盖章，卡面圆角外透明，方便贴到别的背景上。
             视频在支持 MP4 的浏览器导出 MP4，其余情况导出 WebM；音效开着时视频自带音轨。
+          </p>
+          <p class="known-issue">
+            <strong>已知问题（不修，只说明）</strong>
+            导出的视频<b>有时有声音、有时没有</b>：音轨来自 WebAudio，录制开始时 AudioContext 还没进入 running 状态，
+            或音频线程没跟上，音轨就会是静音的，重试一次通常就好了。
+            视频在自动时长下<b>偶尔“秒翻”</b>：窗口没有真正聚焦、被别的窗口挡住时浏览器会把
+            requestAnimationFrame 降到 1Hz 甚至暂停，恢复的瞬间时间戳跳变，翻牌就一两帧翻完了。
+            这两种都跟「必须前台」是同一个根源，点录制前把窗口真正切到前台并保持聚焦可以明显减少。
           </p>
         </div>
       </section>

@@ -459,6 +459,30 @@ code {
   }
 }
 
+/* 已知问题说明：视频导出偶发没声音 / 秒翻，只说明不修 */
+.known-issue {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--muted-2);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.known-issue strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font: 600 12px var(--font-b);
+}
+
+.known-issue b {
+  color: rgba(255, 210, 165, 0.9);
+  font-weight: 600;
+}
+
 .tip {
   margin: 10px 0 0;
   color: var(--muted-2);
