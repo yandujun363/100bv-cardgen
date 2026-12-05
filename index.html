@@ -50,10 +50,10 @@
           预览光效（流光/光晕，较卡；导出 PNG 时自动开启）
         </label>
         <p class="tip">
-          卡面按游戏的 300×460 设计稿 1:1 排版：档位按隐藏人气（粉丝 + 1000 × 舰长）算，
+          卡面按游戏的 300×460 设计稿 1:1 排版：档位按隐藏人气（粉丝 + 100 × 粉丝团 + 1000 × 舰长）算，
           卡面右下角大字显示人气，名字下方的小字统计显示粉丝数和舰长数；
-          等级和排名按粉丝数算，排名只用纯公式、不再读玩家名单。<br />
-          预览只保留翻牌：卡背翻到卡面，翻完就是定妆照；导出 PNG 是完整光效的定妆照。<br />
+          评分和排名按粉丝数算，排名只用纯公式、不再读玩家名单。<br />
+          预览带出场前置：档位越高充能越久，充完才翻到卡面，翻完就是定妆照；导出 PNG 是完整光效的定妆照。<br />
           视频导出是实时录制，<strong>必须保持本页面在前台</strong>。
         </p>
       </section>
@@ -62,7 +62,7 @@
         <div class="panel">
           <div class="form-head">
             <span>真卡 · B 站主播</span>
-            <small>按人气自动算档位，等级 / 排名按粉丝数</small>
+            <small>按人气自动算档位，评分 / 排名按粉丝数</small>
           </div>
           <div id="realForm" class="form">
             <label class="field span2">
@@ -76,17 +76,21 @@
             <label class="field"><span>昵称</span><input id="nameInput" maxlength="100" /></label>
             <label class="field"><span>粉丝数</span><input id="followersInput" inputmode="numeric" /></label>
             <label class="field span2"><span>头像地址（/bfs/... 或完整 URL）</span><input id="faceInput" /></label>
+            <label class="field">
+              <span>粉丝团人数（粉丝牌）</span>
+              <input id="fansGroupInput" inputmode="numeric" placeholder="0（手填，每位 +100 人气）" />
+            </label>
             <label class="field"><span>舰长数</span><input id="guardsInput" inputmode="numeric" /></label>
             <label class="field"><span>投稿数</span><input id="videosInput" inputmode="numeric" /></label>
             <label class="field"><span>所属团体（可空）</span><input id="groupInput" maxlength="120" /></label>
             <label class="field"><span>直播间号</span><input id="roomInput" inputmode="numeric" /></label>
             <div class="field"><span>档位（按人气自动）</span><div class="readonly" id="tierReal">—</div></div>
-            <div class="field"><span>等级（按粉丝数自动）</span><div class="readonly" id="levelReal">—</div></div>
+            <div class="field"><span>评分（按粉丝数自动）</span><div class="readonly" id="scoreReal">—</div></div>
             <div class="field"><span>人气（显示在卡面右下角）</span><div class="readonly" id="popularityReal">—</div></div>
             <div class="field"><span>排名（纯公式）</span><div class="readonly" id="rankReal">—</div></div>
             <div class="field span2">
               <span>排名 / 人气口径</span>
-              <div class="readonly">档位 = f(人气)，等级 = f(粉丝数)，排名 = 1 + oR(oP(粉丝数))</div>
+              <div class="readonly">档位 = f(人气)，评分 = f(粉丝数)，排名 = 1 + oR(oP(粉丝数))</div>
               <small class="hint" id="rankHint">-</small>
             </div>
           </div>
@@ -101,7 +105,7 @@
 
         <div class="panel">
           <div class="panel-head">
-            <h2>卡库 <span id="libCount" class="badge">0</span></h2>
+            <h2>卡库 <span id="libCount" class="badge">0</span><small class="sort-hint">按评分 ↓</small></h2>
             <div class="inline">
               <button id="btnSyncSave" class="mini bridge-only" type="button">从游戏同步</button>
               <button id="btnImportJson" class="mini" type="button">导入 JSON</button>
@@ -146,9 +150,9 @@
           <label class="field">
             <span>视频时长</span>
             <select id="videoDuration">
-              <option value="auto" selected>自动（按档位，约 2.6~3.2 秒）</option>
-              <option value="4">4 秒</option>
-              <option value="5">5 秒</option>
+              <option value="auto" selected>自动（按档位，约 2.8~7.5 秒）</option>
+              <option value="4">4 秒（翻牌前置长的档位会自动延长）</option>
+              <option value="5">5 秒（翻牌前置长的档位会自动延长）</option>
             </select>
           </label>
 
@@ -157,7 +161,7 @@
             <p>
               视频是实时录屏（MediaRecorder）：浏览器只录制当前真实绘制出来的画面。切到别的标签页、最小化窗口或锁屏，
               页面绘制会被浏览器暂停，录出来会是静止画面或中途截断。
-              录制只有 3 秒左右，请留在这个页面看完；页面不在前台时视频按钮会被禁用。
+              录制要几秒钟（档位越高、出场前置越长），请留在这个页面看完；页面不在前台时视频按钮会被禁用。
             </p>
           </div>
           <p class="tip">
@@ -191,7 +195,7 @@
         <ul class="rec-warn">
           <li>录制是实时录屏，<strong>必须保持本页面在前台</strong>；</li>
           <li>不要切标签页、不要最小化、不要锁屏，也不要让窗口被其它窗口完全盖住太久；</li>
-          <li>录制约 3 秒，结束后自动下载，中途切走会中止并丢弃结果。</li>
+          <li>录制时长按档位走（约 3~8 秒），结束后自动下载，中途切走会中止并丢弃结果。</li>
         </ul>
         <p>音效开关会决定视频是否带音轨；浏览器支持 MP4 时导出 MP4，否则导出 WebM。</p>
         <div class="inline">
@@ -215,7 +219,7 @@
         <p>数据只存在浏览器 IndexedDB 和 GM 存储里；没有后端，也不会上传。</p>
         <p class="disclaimer">
           这是非官方的第三方复刻工具，与 100B VTubers / LAPLACE 官方无关，代码由 AI 生成、
-          不提供任何担保；游戏改版后算法可能过期。档位 / 等级 / 礼物码都是按公开页面推断的复刻，不是官方实现。
+          不提供任何担保；游戏改版后算法可能过期。档位 / 评分 / 礼物码都是按公开页面推断的复刻，不是官方实现。
         </p>
         <div class="inline"><button class="primary" value="close">知道了</button></div>
       </form>

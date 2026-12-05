@@ -16,12 +16,12 @@ import {
   TRACK_GRADIENT,
   formatFull,
   formatCompact,
-  levelOf,
+  scoreOf,
   percentText,
   popularityOf,
   rankOf,
 } from './card.js';
-import { TIER_CHARGE, flipDurationMs, tierIndex } from './flip.js';
+import { TIER_CHARGE, flipDurationMs, leadDurationMs, revealDurationMs, revealTimeline, tierIndex } from './flip.js';
 
 /* ------------------------------------------------------------- 画布尺寸 */
 
@@ -387,7 +387,7 @@ export class CardRenderer {
     const ox = (width - DESIGN_W * scale) / 2;
     const oy = (height - DESIGN_H * scale) / 2;
     const state = opts.state || finalState(card);
-    const tier = card.tier || 'N';
+    const tier = state.tierOverride || card.tier || 'N';
     const style = TIER_STYLE[tier] || TIER_STYLE.N;
 
     ctx.save();
@@ -493,9 +493,12 @@ export class CardRenderer {
   /* ---------------------------------------------------------------- 卡背（充能面） */
 
   drawBack(ctx, card, state) {
-    const tier = card.tier || 'N';
+    // 出场前置会一档一档往上换配色，这里优先用 state.tierOverride
+    const tier = state.tierOverride || card.tier || 'N';
     const charge = TIER_CHARGE[tier] || TIER_CHARGE.N;
     const idx = tierIndex(tier);
+    // 刚升完一档时描边/辉光顶一下（不晃卡片）
+    const pop = state.stepPulse || 0;
 
     ctx.save();
     clipRound(ctx, 0, 0, DESIGN_W, DESIGN_H, RADIUS);
@@ -536,9 +539,9 @@ export class CardRenderer {
       ctx.stroke();
     }
 
-    // 内描边
-    ctx.strokeStyle = hexA(charge, 0.55);
-    ctx.lineWidth = 1;
+    // 内描边（升档瞬间加粗一点）
+    ctx.strokeStyle = hexA(charge, 0.55 + 0.2 * pop);
+    ctx.lineWidth = 1 + 0.9 * pop;
     roundPath(ctx, 9, 9, DESIGN_W - 18, DESIGN_H - 18, 8);
     ctx.stroke();
     ctx.restore();
@@ -553,9 +556,9 @@ export class CardRenderer {
 
     ctx.save();
     ctx.strokeStyle = hexA(charge, 0.75 * (0.55 + 0.45 * (state.charge || 0)));
-    ctx.lineWidth = 2;
-    ctx.shadowColor = hexA(charge, 0.35);
-    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2 + 1.4 * pop;
+    ctx.shadowColor = hexA(charge, 0.35 + 0.3 * pop);
+    ctx.shadowBlur = 10 + 16 * pop;
 
     for (const angle of [-34, 34]) {
       ctx.save();
@@ -601,7 +604,7 @@ export class CardRenderer {
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.globalCompositeOperation = 'lighter';
       ctx.strokeStyle = g;
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 5 + 3.5 * pop;
       roundPath(ctx, 3, 3, DESIGN_W - 6, DESIGN_H - 6, RADIUS - 3);
       ctx.stroke();
       ctx.restore();
@@ -895,20 +898,20 @@ export class CardRenderer {
     const left = INSET + 5;
     const right = DESIGN_W - INSET - 5;
 
-    // 等级（34px/0.9，右侧）
+    // 评分（34px/0.9，右侧；游戏叫「评分」，原来是「等级」）
     setFont(ctx, 600, 34, FONT_D);
     setSpacing(ctx, -34 * 0.055);
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
-    const levelValue = state.counters?.level ?? card.level ?? levelOf(card.followers || 0);
-    const levelText = String(levelValue);
+    const scoreValue = state.counters?.score ?? card.score ?? scoreOf(card.followers || 0);
+    const scoreText = String(scoreValue);
     ctx.save();
     ctx.shadowColor = hexA(style.tier, 0.35);
     ctx.shadowBlur = 14;
     ctx.fillStyle = style.tier;
-    ctx.fillText(levelText, right, y + 0.5);
+    ctx.fillText(scoreText, right, y + 0.5);
     ctx.restore();
-    const lw = ctx.measureText(levelText).width;
+    const lw = ctx.measureText(scoreText).width;
 
     // 昵称（19px/1.12，左侧，超长截断）
     setFont(ctx, 650, 19, LOGO);
@@ -1279,7 +1282,7 @@ export function finalState(card) {
     cardRot: 0,
     stamp: 1,
     counters: {
-      level: card.level || levelOf(card.followers || 0),
+      score: card.score || scoreOf(card.followers || 0),
       followers: card.followers || 0,
       guards: card.guards || 0,
       videos: card.videos || 0,
@@ -1297,22 +1300,93 @@ export function finalState(card) {
   };
 }
 
-/** 翻牌总时长（秒）。 */
+/** 出场前置时长（秒）：游戏的 rise + charge + peak。 */
+export function leadDuration(card) {
+  return leadDurationMs(card.tier) / 1000;
+}
+
+/** 前置 + 翻牌的总时长（秒）。 */
 export function flipDuration(card) {
-  return flipDurationMs(card.tier) / 1000;
+  return revealDurationMs(card.tier) / 1000;
+}
+
+/** 前置结束（开始翻牌）的时间点（秒）。 */
+export function flipStartAt(card) {
+  return leadDuration(card);
 }
 
 /**
- * 翻牌动画状态：卡背 → 翻到卡面。t 单位秒。
+ * 充能值：前置阶段 0.08 → 1，每个 step 有一小段脉冲。
+ * 和游戏一样，step 数量随档位增加，所以越高档「准备」的层次越多。
+ */
+function chargeAt(tMs, timeline) {
+  const span = Math.max(1, timeline.flipAt);
+  const p = clamp01(tMs / span);
+  let charge = 0.08 + 0.92 * Math.pow(p, 0.55);
+  for (const step of timeline.steps) {
+    const d = (tMs - step) / 110;
+    if (d >= 0 && d < 1) charge += 0.16 * (1 - d);
+  }
+  return clamp01(charge);
+}
+
+/**
+ * 翻牌动画状态：卡背充能（出场前置）→ 翻到卡面。t 单位秒。
  *
- * 只保留翻牌本身：不做浮起 / 充能 / 峰值闪 / 盖章数字滚动的逐帧动画，
- * 翻完就是定妆照（finalState）。
+ * 前置跟着游戏的分档时间轴走：N/UC 几乎没有，R 开始每档更久，
+ * SEC 要充能 4.36 秒才翻。翻完就是定妆照（finalState）。
  */
 export function flipState(t, card, effects = false) {
   const base = finalState(card);
-  const p = clamp01(t / flipDuration(card));
-  if (p >= 1) return base;
+  const timeline = revealTimeline(card.tier);
+  const prep = leadDuration(card);
+  const flip = flipDurationMs(card.tier) / 1000;
+  if (t >= prep + flip) return base;
 
+  if (t < prep) {
+    const tMs = t * 1000;
+    const k = prep > 0 ? clamp01(t / prep) : 1;
+    const charge = chargeAt(tMs, timeline);
+    const targetIdx = tierIndex(card.tier);
+    /**
+     * 充能时卡背「一档一档往上抬」：每个 charge step 升一档配色，
+     * 第 n 个 step 后显示 TIER_ORDER[n]，最后落在目标档位。
+     * 没有 step 的 N/UC 直接显示目标档位。
+     */
+    const passed = timeline.steps.filter((step) => tMs >= step).length;
+    const displayIdx = timeline.steps.length ? Math.min(targetIdx, passed) : targetIdx;
+    const displayTier = TIER_ORDER[displayIdx] || card.tier;
+    // 刚升完档的一小段：亮度/描边再顶一下，提示「升级了」，但不晃卡片
+    let stepPulse = 0;
+    for (const step of timeline.steps) {
+      const d = (tMs - step) / 180;
+      if (d >= 0 && d < 1) stepPulse = Math.max(stepPulse, 1 - d);
+    }
+    // 峰值悬停：最后 peak 毫秒里闪一下，翻牌瞬间切走
+    const peak = timeline.peak > 0 ? clamp01((tMs - timeline.peakAt) / timeline.peak) : 0;
+    return {
+      ...base,
+      time: t,
+      stage: 'charge',
+      complete: false,
+      showBack: true,
+      flipAngle: Math.PI,
+      // 不抖：只做很轻的抬升，画面重心交给一档一档变色的卡背
+      cardScale: 1 + 0.008 * k,
+      cardY: -DESIGN_H * 0.008 * k,
+      stamp: 0,
+      charge: clamp01(charge + 0.1 * stepPulse),
+      tierOverride: displayTier,
+      stepPulse,
+      rimSpin: (t * (0.28 + 0.09 * targetIdx)) % 1,
+      glow: effects ? 0.1 + 0.52 * charge : 0,
+      glare: 0,
+      foil: effects ? 0.18 * charge : 0,
+      flash: effects ? 0.62 * peak : 0,
+    };
+  }
+
+  const p = clamp01((t - prep) / flip);
   const eased = EASE_FLIP(p);
   const mid = 1 - Math.abs(p * 2 - 1); // 0 → 1 → 0
 
@@ -1326,9 +1400,9 @@ export function flipState(t, card, effects = false) {
     // vt-flip-over：1.05 → 1.08 → 1，同时轻微上浮
     cardScale: p < 0.5 ? 1.05 + 0.03 * (p * 2) : 1.08 - 0.08 * ((p - 0.5) * 2),
     cardY: -DESIGN_H * 0.03 * mid,
-    charge: Math.min(1, p * 2),
-    rimSpin: (t / 4) % 1,
-    glow: effects ? 0.16 + 0.34 * eased : 0,
+    charge: 1,
+    rimSpin: (t * (0.28 + 0.09 * tierIndex(card.tier))) % 1,
+    glow: effects ? 0.24 + 0.4 * eased : 0,
     glare: effects ? eased : 0,
     flash: effects ? Math.max(0, 1 - Math.abs(p - 0.5) / 0.22) : 0,
     foil: effects ? eased * 0.7 : 0,
@@ -1338,23 +1412,26 @@ export function flipState(t, card, effects = false) {
 /* ------------------------------------------------------- 视频导出的时间轴 */
 
 /**
- * 视频片段结构：卡背停留 → 翻牌 → 定妆照停留。
+ * 视频片段结构：卡背停留 → 出场前置（充能）→ 翻牌 → 定妆照停留。
  *   lead  卡背停留（秒）
- *   flip  翻牌时长（按档位）
+ *   prep  出场前置（按档位，游戏时间轴）
+ *   flip  翻牌（按档位）
  *   hold  翻完停留（秒）
- * 单位秒；总时长 = lead + flip + hold。
+ * 单位秒；总时长 = lead + prep + flip + hold。
  */
 export function videoClip(card, opts = {}) {
   const lead = opts.lead ?? 0.6;
   const hold = opts.hold ?? 1.2;
-  const flip = flipDuration(card);
+  const prep = leadDuration(card);
+  const flip = flipDurationMs(card.tier) / 1000;
   return {
     lead,
+    prep,
     flip,
     hold,
-    flipAt: lead,
-    revealAt: lead + flip,
-    total: lead + flip + hold,
+    flipAt: lead + prep,
+    revealAt: lead + prep + flip,
+    total: lead + prep + flip + hold,
   };
 }
 
@@ -1366,7 +1443,6 @@ export function videoState(t, card, opts = {}) {
   const clip = opts.clip || videoClip(card, opts);
   const effects = !!opts.effects;
   const holdT = t - clip.revealAt;
-  const flipT = t - clip.flipAt;
 
   if (holdT >= 0) {
     // 定妆照：一缕流光扫过卡面，收在静止状态
@@ -1380,7 +1456,8 @@ export function videoState(t, card, opts = {}) {
     return s;
   }
 
-  if (flipT >= 0) return flipState(flipT, card, effects);
+  // 卡背停留 + 出场前置 + 翻牌：交给 flipState 按同一条时间轴算
+  if (t >= clip.lead) return flipState(t - clip.lead, card, effects);
 
   // 卡背待机：不缩放，只有一点点充能光
   const s = finalState(card);

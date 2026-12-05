@@ -3,14 +3,14 @@
  *
  * 这里的算法来自 laplace.live/100bv 前端 bundle 的静态分析（2026-12 构建，
  * 以及 2026-12-05 对游戏「人气评分」改版的实测核对）：
- *   - 人气 / 稀有度阈值、等级、排名空间、id <-> 排名双射
+ *   - 人气 / 稀有度阈值、评分、排名空间、id <-> 排名双射
  *   - 礼物码 V1.<b64url(xor(payload))>.<fnv1a-base36>
  *
  * 2026-12 改版后的口径：
  *   - 游戏里的「人气」= 粉丝数 + 100 × 粉丝团人数 + 1000 × 舰长数；
- *     稀有度改由人气决定，等级和排名仍然按粉丝数算。
- *   - 本工具拿不到粉丝团人数（要爬 B 站接口），所以隐藏人气只按
- *     「粉丝数 + 1000 × 舰长数」估算，档位只会比游戏低、不会高；卡面大字显示人气，小字统计显示粉丝数。
+ *     稀有度改由人气决定，改名后的「评分」和排名仍然按粉丝数算。
+ *   - 粉丝团人数没有一键接口，工具里单独开一个「粉丝团人数（粉丝牌）」输入框；
+ *     不填就按 0 计，档位只会比游戏低、不会高。卡面大字显示人气，小字统计显示粉丝数。
  *   - 游戏排名还会叠加真实主播名单的占位，这里删掉了名单，只用纯公式。
  *
  * 说明：
@@ -263,7 +263,7 @@ export function generatedRankCount(rank) {
 
 export const GENERATED_RANK_COUNT = GENERATED_RANKS.length;
 
-/* ----------------------------------------------------------- 人气 / 稀有度 / 等级 */
+/* ----------------------------------------------------------- 人气 / 稀有度 / 评分 */
 
 export const FANS_GROUP_WEIGHT = 100; // 每位粉丝团成员
 export const GUARD_WEIGHT = 1000; // 每位舰长
@@ -272,19 +272,20 @@ export const GUARD_WEIGHT = 1000; // 每位舰长
  * 隐藏人气（2026-12 改版后的新评分）。
  *
  * 游戏里真实主播的人气 = 粉丝数 + 100 × 粉丝团人数 + 1000 × 舰长数。
- * 粉丝团人数只能爬 B 站接口拿到，本工具不做，所以按 0 计：
- * 算出来的人气一定 ≤ 游戏人气，档位只会低、不会虚高；粉丝团成员越多，差得越多。
+ * 粉丝团人数只能爬 B 站接口拿到，工具里单独开输入框手填（「粉丝牌」那个）；
+ * 不填按 0 计，算出来的人气 ≤ 游戏人气，档位只会低、不会虚高。
  */
 export function popularityOf(card) {
   const followers = Math.max(0, Number(card?.followers) || 0);
+  const fansGroup = Math.max(0, Number(card?.fansGroup) || 0);
   const guards = Math.max(0, Number(card?.guards) || 0);
-  return followers + GUARD_WEIGHT * guards;
+  return followers + FANS_GROUP_WEIGHT * fansGroup + GUARD_WEIGHT * guards;
 }
 
 /** 稀有度：按人气算；SEC 只看特殊 uid。 */
-export function tierOf(score, uid) {
+export function tierOf(popularity, uid) {
   if (uid != null && Number(uid) === SEC_UID) return 'SEC';
-  const s = Math.max(0, Number(score) || 0);
+  const s = Math.max(0, Number(popularity) || 0);
   let t = 'N';
   for (const tier of TIER_ORDER) {
     if (s >= TIER_MIN[tier]) t = tier;
@@ -292,8 +293,11 @@ export function tierOf(score, uid) {
   return t;
 }
 
-/** 等级：仍然按粉丝数算（改版没有动等级）。 */
-export function levelOf(followers) {
+/**
+ * 评分：游戏 2026-12 里把卡面那个「等级」数字改名成了「评分」，
+ * 图鉴的排序口径「评分从高到低」就是按它排；公式没变，仍然只按粉丝数算。
+ */
+export function scoreOf(followers) {
   return Math.floor(40 + 20 * Math.log10(Math.max(0, Number(followers) || 0) + 1));
 }
 
@@ -408,21 +412,23 @@ export function normalizeCard(raw) {
   const uid = Number(raw.uid);
   if (!Number.isSafeInteger(uid) || uid <= 0) throw new Error('uid 非法');
   const followers = Math.max(0, Math.trunc(Number(raw.followers) || 0));
+  const fansGroup = Math.max(0, Math.trunc(Number(raw.fansGroup) || 0));
   const guards = Math.max(0, Math.trunc(Number(raw.guards) || 0));
-  const popularity = popularityOf({ followers, guards });
+  const popularity = popularityOf({ followers, fansGroup, guards });
   return {
     kind: 'real',
     uid,
     name: String(raw.name || '').slice(0, 100) || `UID ${uid}`,
     face: String(raw.face || ''),
     followers,
+    fansGroup,
     guards,
     videos: Math.max(0, Math.trunc(Number(raw.videos) || 0)),
     group: String(raw.group || '').slice(0, 120),
     room: Math.max(0, Math.trunc(Number(raw.room) || 0)),
     popularity,
     tier: tierOf(popularity, uid),
-    level: levelOf(followers),
+    score: scoreOf(followers),
     faceDataUrl: raw.faceDataUrl || null,
   };
 }
@@ -434,6 +440,7 @@ export function makeDefaultRealCard() {
     name: 'hanser',
     face: '/bfs/face/0d179321aca5adc3a18f5e257c2f8ada1956063b.jpg',
     followers: 5177648,
+    fansGroup: 0,
     guards: 121,
     videos: 350,
     group: '',

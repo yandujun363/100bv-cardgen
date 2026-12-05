@@ -23,7 +23,18 @@ import {
   popularityOf,
   rankOf,
 } from './card.js';
-import { BASE_W, BASE_H, DESIGN_W, DESIGN_H, CardRenderer, finalState, flipDuration, flipState, videoClip } from './renderer.js';
+import {
+  BASE_W,
+  BASE_H,
+  DESIGN_W,
+  DESIGN_H,
+  CardRenderer,
+  finalState,
+  flipDuration,
+  flipStartAt,
+  flipState,
+  videoClip,
+} from './renderer.js';
 import {
   VIDEO_SIZES,
   canRecordForeground,
@@ -186,6 +197,7 @@ function readRealCard() {
     name: $('#nameInput').value.trim() || fallback.name || `UID ${uid}`,
     face: $('#faceInput').value.trim(),
     followers: intOr($('#followersInput').value, fallback.followers || 0),
+    fansGroup: intOr($('#fansGroupInput').value, fallback.fansGroup || 0),
     guards: intOr($('#guardsInput').value, fallback.guards || 0),
     videos: intOr($('#videosInput').value, fallback.videos || 0),
     group: $('#groupInput').value.trim(),
@@ -212,6 +224,7 @@ function fillInputs(card) {
   setInputValue('#nameInput', card.name);
   setInputValue('#faceInput', card.face);
   setInputValue('#followersInput', card.followers);
+  setInputValue('#fansGroupInput', card.fansGroup);
   setInputValue('#guardsInput', card.guards);
   setInputValue('#videosInput', card.videos);
   setInputValue('#groupInput', card.group);
@@ -224,7 +237,7 @@ function updateRealDisplays(card) {
   const style = TIER_STYLE[card.tier] || TIER_STYLE.N;
   $('#tierReal').textContent = card.tier;
   $('#tierReal').style.color = style.tier;
-  $('#levelReal').textContent = String(card.level);
+  $('#scoreReal').textContent = String(card.score);
   const pop = popularityOf(card);
   if ($('#popularityReal')) $('#popularityReal').textContent = formatFull(pop);
   updateRankDisplays(card);
@@ -233,9 +246,10 @@ function updateRealDisplays(card) {
 /**
  * 排名 / 人气提示。
  *
- * 档位按隐藏人气算（粉丝 + 1000 × 舰长），卡面大字显示人气、小字统计显示粉丝数；
- * 排名按粉丝数纯公式算，不读任何名单。游戏还会叠加真实主播名单的占位，
- * 所以这里比游戏小 0~几千位，百分比差异在小数点后五~七位。
+ * 档位按隐藏人气算（粉丝 + 100 × 粉丝团 + 1000 × 舰长），卡面大字显示人气、
+ * 小字统计显示粉丝数；评分和排名按粉丝数纯公式算，不读任何名单。
+ * 游戏还会叠加真实主播名单的占位，所以排名比游戏小 0~几千位，
+ * 百分比差异在小数点后五~七位。
  */
 function updateRankDisplays(card) {
   const el = $('#rankReal');
@@ -243,16 +257,20 @@ function updateRankDisplays(card) {
   if (el) el.textContent = formatFull(card.rank);
   if (!hint) return;
   const pop = popularityOf(card);
+  const fansGroup = Math.max(0, Number(card.fansGroup) || 0);
   hint.textContent =
-    `人气 ${formatFull(pop)} = 粉丝 ${formatFull(card.followers)} + 舰长 ${formatFull(card.guards)} × 1000。` +
-    `粉丝团人数要爬 B 站接口，这里按 0 计，所以档位只会比游戏低、不会高；粉丝团越多差得越多。` +
-    `排名按粉丝数纯公式，不再读玩家名单，数字会比游戏小 0~几千位。`;
+    `人气 ${formatFull(pop)} = 粉丝 ${formatFull(card.followers)}` +
+    ` + 粉丝团 ${formatFull(fansGroup)} × 100 + 舰长 ${formatFull(card.guards)} × 1000。` +
+    (fansGroup
+      ? '粉丝团来自「粉丝牌」那一栏的手填值。'
+      : '粉丝团没有一键接口，留空按 0 计，档位只会比游戏低、不会高。') +
+    `评分 = f(粉丝数)，排名按粉丝数纯公式（不再读玩家名单），数字会比游戏小 0~几千位。`;
 }
 
 function updateStageMeta(card) {
   const scale = state.settings.pngScale || 2;
   const pop = popularityOf(card);
-  $('#stageMeta').textContent = `${card.tier} · ${formatCompact(card.followers)} 粉 · 人气 ${formatCompact(pop)} · 预览 ${BASE_W}×${BASE_H} · PNG ${BASE_W * scale}×${BASE_H * scale}`;
+  $('#stageMeta').textContent = `${card.tier} · 评分 ${card.score} · ${formatCompact(card.followers)} 粉 · 人气 ${formatCompact(pop)} · 预览 ${BASE_W}×${BASE_H} · PNG ${BASE_W * scale}×${BASE_H * scale}`;
   document.title = `100B 卡面工坊 · ${card.name || '卡面'}`;
 }
 
@@ -351,9 +369,10 @@ function startFlip(card, withSound = true) {
   sizeCanvas();
   const effects = state.settings.previewEffects;
   const duration = flipDuration(card);
-  // 音效和画面同一条时间轴：翻牌声在起手，落地和弦在翻完
+  const flipAt = flipStartAt(card);
+  // 音效和画面同一条时间轴：前置充能时安静，翻牌声在前置结束，落地和弦在翻完
   if (withSound && audio.enabled) {
-    state.stopSounds = audio.playClip({ flipAt: 0, revealAt: duration, tier: tierIndex(card.tier) });
+    state.stopSounds = audio.playClip({ flipAt, revealAt: duration, tier: tierIndex(card.tier) });
   }
   // 翻牌画布比卡片大，卡面用和预览完全相同的像素尺度居中画在里面
   const scale = Math.min(canvas.width / DESIGN_W, canvas.height / DESIGN_H);
@@ -430,9 +449,9 @@ function renderLibrary() {
     const meta = document.createElement('div');
     meta.className = 'lib-meta';
     const style = TIER_STYLE[card.tier] || TIER_STYLE.N;
-    meta.innerHTML = `<strong>${esc(card.name)}</strong><span style="color:${style.tier}">${card.tier}</span><em>${esc(
-      card.kind === 'real' ? `B${card.uid}` : `#${card.id}`
-    )}</em>`;
+    meta.innerHTML =
+      `<strong>${esc(card.name)}</strong><span style="color:${style.tier}">${card.tier}</span>` +
+      `<em>${esc(card.kind === 'real' ? `B${card.uid}` : `#${card.id}`)} · 评分 ${card.score}</em>`;
     const del = document.createElement('button');
     del.className = 'lib-del';
     del.type = 'button';
@@ -484,7 +503,14 @@ async function reloadCards() {
         return null;
       }
     })
-    .filter(Boolean);
+    .filter(Boolean)
+    // 卡库按评分从高到低（和游戏图鉴的默认排序一致），同分看粉丝数、再看 key
+    .sort(
+      (a, b) =>
+        b.card.score - a.card.score ||
+        b.card.followers - a.card.followers ||
+        String(a.key).localeCompare(String(b.key))
+    );
   renderLibrary();
   updateSaveButton();
 }
@@ -731,8 +757,10 @@ async function exportVideo() {
   const pick = $('#videoDuration').value;
   const base = videoClip(card);
   const total = pick === 'auto' ? base.total : Number(pick) || base.total;
-  const hold = Math.max(0.4, total - base.lead - base.flip);
-  const clip = { ...base, hold, revealAt: base.lead + base.flip, total: base.lead + base.flip + hold };
+  const fixed = base.lead + base.prep + base.flip;
+  // 前置 + 翻牌是必须放完的；固定 4/5 秒不够时只缩短停留，不剪前置
+  const hold = Math.max(0.4, total - fixed);
+  const clip = { ...base, hold, total: fixed + hold };
 
   setBusy(true);
   showRecMask(true);
@@ -813,6 +841,7 @@ function bindUI() {
     '#nameInput',
     '#faceInput',
     '#followersInput',
+    '#fansGroupInput',
     '#guardsInput',
     '#videosInput',
     '#groupInput',
@@ -979,6 +1008,7 @@ function installMockBridge() {
         name: 'hanser',
         face: '/bfs/face/0d179321aca5adc3a18f5e257c2f8ada1956063b.jpg',
         followers: 5177648,
+        fansGroup: 0,
         guards: 121,
         videos: 350,
         group: '',
@@ -990,10 +1020,23 @@ function installMockBridge() {
         name: '泠鸢yousa',
         face: '/bfs/face/member/noface.jpg',
         followers: 3415674,
+        fansGroup: 0,
         guards: 60,
         videos: 420,
         group: '',
         room: 108604,
+      },
+      {
+        kind: 'real',
+        uid: 1521415,
+        name: '艾尔莎_Channel',
+        face: '/bfs/face/member/noface.jpg',
+        followers: 915028,
+        fansGroup: 2559,
+        guards: 161,
+        videos: 632,
+        group: '海上世界',
+        room: 48743,
       },
     ],
   };
@@ -1020,6 +1063,7 @@ function installMockBridge() {
             name: '示例主播',
             face: '/bfs/face/0d179321aca5adc3a18f5e257c2f8ada1956063b.jpg',
             followers: 123456,
+            fansGroup: 321,
             guards: 42,
             videos: 88,
             room: 12345,
