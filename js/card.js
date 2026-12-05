@@ -1,9 +1,17 @@
 /*
  * 100B 卡面工坊 —— 卡片数据与确定性生成器
  *
- * 这里的算法来自 laplace.live/100bv 前端 bundle 的静态分析（2026-12 构建）：
- *   - 稀有度阈值、等级、排名空间、id <-> 排名双射
+ * 这里的算法来自 laplace.live/100bv 前端 bundle 的静态分析（2026-12 构建，
+ * 以及 2026-12-05 对游戏「人气评分」改版的实测核对）：
+ *   - 人气 / 稀有度阈值、等级、排名空间、id <-> 排名双射
  *   - 礼物码 V1.<b64url(xor(payload))>.<fnv1a-base36>
+ *
+ * 2026-12 改版后的口径：
+ *   - 游戏里的「人气」= 粉丝数 + 100 × 粉丝团人数 + 1000 × 舰长数；
+ *     稀有度改由人气决定，等级和排名仍然按粉丝数算。
+ *   - 本工具拿不到粉丝团人数（要爬 B 站接口），所以隐藏人气只按
+ *     「粉丝数 + 1000 × 舰长数」估算，档位只会比游戏低、不会高；卡面大字显示人气，小字统计显示粉丝数。
+ *   - 游戏排名还会叠加真实主播名单的占位，这里删掉了名单，只用纯公式。
  *
  * 说明：
  *   - 只做真卡：uid 就是 B 站 mid。
@@ -255,19 +263,38 @@ export function generatedRankCount(rank) {
 
 export const GENERATED_RANK_COUNT = GENERATED_RANKS.length;
 
-/* --------------------------------------------------------------- 稀有度 / 等级 */
+/* ----------------------------------------------------------- 人气 / 稀有度 / 等级 */
 
-export function tierOf(followers, uid) {
+export const FANS_GROUP_WEIGHT = 100; // 每位粉丝团成员
+export const GUARD_WEIGHT = 1000; // 每位舰长
+
+/**
+ * 隐藏人气（2026-12 改版后的新评分）。
+ *
+ * 游戏里真实主播的人气 = 粉丝数 + 100 × 粉丝团人数 + 1000 × 舰长数。
+ * 粉丝团人数只能爬 B 站接口拿到，本工具不做，所以按 0 计：
+ * 算出来的人气一定 ≤ 游戏人气，档位只会低、不会虚高；粉丝团成员越多，差得越多。
+ */
+export function popularityOf(card) {
+  const followers = Math.max(0, Number(card?.followers) || 0);
+  const guards = Math.max(0, Number(card?.guards) || 0);
+  return followers + GUARD_WEIGHT * guards;
+}
+
+/** 稀有度：按人气算；SEC 只看特殊 uid。 */
+export function tierOf(score, uid) {
   if (uid != null && Number(uid) === SEC_UID) return 'SEC';
+  const s = Math.max(0, Number(score) || 0);
   let t = 'N';
   for (const tier of TIER_ORDER) {
-    if (followers >= TIER_MIN[tier]) t = tier;
+    if (s >= TIER_MIN[tier]) t = tier;
   }
   return t;
 }
 
+/** 等级：仍然按粉丝数算（改版没有动等级）。 */
 export function levelOf(followers) {
-  return Math.floor(40 + 20 * Math.log10(followers + 1));
+  return Math.floor(40 + 20 * Math.log10(Math.max(0, Number(followers) || 0) + 1));
 }
 
 /* ------------------------------------------------------------------ 格式与礼物码 */
@@ -355,75 +382,23 @@ export function parseMid(input) {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
-/* --------------------------------------------------------------- 内置名单排名 */
-
-let rosterFollowers = null;
-let rosterFollowByUid = null;
-
-export function setRoster(rows) {
-  if (!Array.isArray(rows)) return;
-  rosterFollowers = rows
-    .map((r) => Number(Array.isArray(r) ? r[3] : r.followers))
-    .filter((n) => Number.isFinite(n) && n >= 0)
-    .sort((a, b) => b - a);
-  rosterFollowByUid = new Map();
-  for (const r of rows) {
-    const uid = Number(Array.isArray(r) ? r[0] : r.uid);
-    const f = Number(Array.isArray(r) ? r[3] : r.followers);
-    if (Number.isFinite(uid) && Number.isFinite(f)) rosterFollowByUid.set(uid, f);
-  }
-}
-
-export function rosterFollowersOf(uid) {
-  if (!rosterFollowByUid) return 0;
-  return rosterFollowByUid.get(Number(uid)) || 0;
-}
-
-export function rosterSize() {
-  return rosterFollowers ? rosterFollowers.length : 0;
-}
-
-/** 在名单里数出比 followers 多的人数，+1 就是游戏里显示的排名。 */
-export function rosterRank(followers) {
-  if (!rosterFollowers || !rosterFollowers.length) return null;
-  let lo = 0;
-  let hi = rosterFollowers.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (rosterFollowers[mid] > followers) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo + 1;
-}
+/* -------------------------------------------------------------------- 排名 */
 
 /**
- * 免名单排名：只用粉丝数走 oR(oP(f))，不叠加玩家名单上的真人占位。
+ * 纯算法排名：只用粉丝数走 oR(oP(f))，不叠加任何名单占位。
  *
- * 也就是“假设这一级只有他一个人”时的位置。和游戏显示的差距就是名单里比他粉丝多的人数，
- * 名单越大差得越多：这份 9,057 人的快照下，头部差 0~几十，中段差几百，
- * 到 1 万粉以下就是差满 9,000 左右；换算成百分比仍然很小。
+ * 游戏里还会把真实主播名单上「粉丝更多的人数」加进来；本工具删掉了名单，
+ * 所以数字会比游戏小 0~几千位（游戏里 914,594 粉显示 662，这里算 591）。
+ * 换算成页脚百分比差异在小数点后五~七位，肉眼看不出来。
  */
 export function formulaRank(followers) {
   const f = Math.max(0, Number(followers) || 0);
   return Math.max(1, Math.min(1e11, 1 + generatedRankCount(followersToRank(f))));
 }
 
-/**
- * 卡面页脚显示的排名。
- *
- * mode = 'formula' 时不需要玩家名单（data/roster.json），只用公式；
- * mode = 'roster' 时优先用名单快照，名单没加载就自动退回公式。
- */
-export function cardRank(card, mode = 'roster') {
-  const f = Math.max(0, Number(card.followers) || 0);
-  if (mode === 'formula' || !rosterFollowers || !rosterFollowers.length) return formulaRank(f);
-  const global = followersToRank(f);
-  // rosterRank 返回的是“上面的人数 + 1”，公式里要的是纯人数
-  const above = Math.max(0, (rosterRank(f) ?? 1) - 1);
-  // 名单里同一个 uid 的粉丝数比这张卡高时，避免重复计数
-  const n = rosterFollowersOf(card.uid) > f ? 1 : 0;
-  const rank = 1 + generatedRankCount(global) + above - n;
-  return Math.max(1, Math.min(1e11, rank));
+/** 卡面页脚显示的排名：只按粉丝数的纯公式。 */
+export function rankOf(card) {
+  return formulaRank(card?.followers);
 }
 
 /* ------------------------------------------------------------------ 卡片归一化 */
@@ -433,17 +408,20 @@ export function normalizeCard(raw) {
   const uid = Number(raw.uid);
   if (!Number.isSafeInteger(uid) || uid <= 0) throw new Error('uid 非法');
   const followers = Math.max(0, Math.trunc(Number(raw.followers) || 0));
+  const guards = Math.max(0, Math.trunc(Number(raw.guards) || 0));
+  const popularity = popularityOf({ followers, guards });
   return {
     kind: 'real',
     uid,
     name: String(raw.name || '').slice(0, 100) || `UID ${uid}`,
     face: String(raw.face || ''),
     followers,
-    guards: Math.max(0, Math.trunc(Number(raw.guards) || 0)),
+    guards,
     videos: Math.max(0, Math.trunc(Number(raw.videos) || 0)),
     group: String(raw.group || '').slice(0, 120),
     room: Math.max(0, Math.trunc(Number(raw.room) || 0)),
-    tier: tierOf(followers, uid),
+    popularity,
+    tier: tierOf(popularity, uid),
     level: levelOf(followers),
     faceDataUrl: raw.faceDataUrl || null,
   };

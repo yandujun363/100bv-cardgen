@@ -18,6 +18,8 @@ import {
   formatCompact,
   levelOf,
   percentText,
+  popularityOf,
+  rankOf,
 } from './card.js';
 import { TIER_CHARGE, flipDurationMs, tierIndex } from './flip.js';
 
@@ -1023,7 +1025,7 @@ export class CardRenderer {
     ctx.stroke();
     ctx.restore();
 
-    // 投稿 / 粉丝数
+    // 投稿 / 人气
     const vy = L.trackValueLine;
     const left = stripX;
     const right = stripX + stripW;
@@ -1037,18 +1039,19 @@ export class CardRenderer {
     ctx.fillStyle = TRACK_VALUE;
     ctx.fillText(formatFull(card.videos || 0), left + labelW + 4, vy);
 
+    // 右下角大字显示人气（游戏 2026-12 改版后的卡面）；粉丝数仍在名字下方的小字统计里
     setFont(ctx, 500, 10, LOGO);
     ctx.textAlign = 'right';
     ctx.fillStyle = TRACK_LABEL;
-    const fansLabel = '粉丝数';
-    const fansValue = formatCompact(card.followers || 0);
+    const popLabel = '人气';
+    const popValue = formatCompact(popularityOf(card));
     setFont(ctx, 600, 13, LOGO);
-    const valueW = ctx.measureText(fansValue).width;
+    const valueW = ctx.measureText(popValue).width;
     ctx.fillStyle = TRACK_VALUE;
-    ctx.fillText(fansValue, right, vy);
+    ctx.fillText(popValue, right, vy);
     setFont(ctx, 500, 10, LOGO);
     ctx.fillStyle = TRACK_LABEL;
-    ctx.fillText(fansLabel, right - valueW - 4, vy);
+    ctx.fillText(popLabel, right - valueW - 4, vy);
     ctx.restore();
   }
 
@@ -1059,7 +1062,8 @@ export class CardRenderer {
     const items = [
       { key: 'group', icon: 'group', label: card.group || '个人势' },
     ];
-    if ((card.room || 0) > 0) items.push({ key: 'room', icon: 'broadcast', label: '直播间' });
+    // 有直播间就在标签后面带上房间号；没有直播间就没有这个标签
+    if ((card.room || 0) > 0) items.push({ key: 'room', icon: 'broadcast', label: `直播间 ${card.room}` });
 
     const y = L.chipsTop;
     const h = 19;
@@ -1223,7 +1227,14 @@ function drawCover(ctx, img, x, y, w, h, posY = 0.45) {
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
-/** 粉丝数在档位条里的对数位置（和游戏的 --mark 公式一致）。 */
+/**
+ * 档位条里的对数位置（游戏的 --mark）。
+ *
+ * 注意：游戏 2026-12 改版后档位按「人气」定，但档位条游标仍然用粉丝数在
+ * 档位区间里的对数位置；人气被舰长抬上一档、粉丝数还在下一档区间时，
+ * 游标会 clamp 到档位条起点（实测：艾尔莎 914,594 粉 / 161 舰长 → SP，
+ * 游标停在 UR/SP 交界）。这里照抄，游标和游戏一致。
+ */
 export function markProgress(card, zones) {
   const tier = card.tier || 'N';
   const list = zones || (tier === 'SEC' ? TIER_ORDER : TIER_ORDER.filter((t) => t !== 'SEC'));
@@ -1272,7 +1283,7 @@ export function finalState(card) {
       followers: card.followers || 0,
       guards: card.guards || 0,
       videos: card.videos || 0,
-      rank: card.rank || 0,
+      rank: card.rank || rankOf(card),
     },
     markAnim: 1,
     chipAt: 9999,

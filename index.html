@@ -50,7 +50,9 @@
           预览光效（流光/光晕，较卡；导出 PNG 时自动开启）
         </label>
         <p class="tip">
-          卡面按游戏的 300×460 设计稿 1:1 排版，档位 / 等级 / 排名和游戏一致。<br />
+          卡面按游戏的 300×460 设计稿 1:1 排版：档位按隐藏人气（粉丝 + 1000 × 舰长）算，
+          卡面右下角大字显示人气，名字下方的小字统计显示粉丝数和舰长数；
+          等级和排名按粉丝数算，排名只用纯公式、不再读玩家名单。<br />
           预览只保留翻牌：卡背翻到卡面，翻完就是定妆照；导出 PNG 是完整光效的定妆照。<br />
           视频导出是实时录制，<strong>必须保持本页面在前台</strong>。
         </p>
@@ -60,7 +62,7 @@
         <div class="panel">
           <div class="form-head">
             <span>真卡 · B 站主播</span>
-            <small>按粉丝数自动算档位 / 等级</small>
+            <small>按人气自动算档位，等级 / 排名按粉丝数</small>
           </div>
           <div id="realForm" class="form">
             <label class="field span2">
@@ -78,17 +80,15 @@
             <label class="field"><span>投稿数</span><input id="videosInput" inputmode="numeric" /></label>
             <label class="field"><span>所属团体（可空）</span><input id="groupInput" maxlength="120" /></label>
             <label class="field"><span>直播间号</span><input id="roomInput" inputmode="numeric" /></label>
-            <div class="field"><span>档位（按粉丝数自动）</span><div class="readonly" id="tierReal">—</div></div>
-            <div class="field"><span>等级（自动）</span><div class="readonly" id="levelReal">—</div></div>
-            <div class="field"><span>排名（自动）</span><div class="readonly" id="rankReal">—</div></div>
-            <label class="field span2">
-              <span>排名口径</span>
-              <select id="rankMode">
-                <option value="roster" selected>名单优先：用玩家名单快照算（更接近游戏显示）</option>
-                <option value="formula">免名单：只用粉丝数公式，不需要 data/roster.json</option>
-              </select>
+            <div class="field"><span>档位（按人气自动）</span><div class="readonly" id="tierReal">—</div></div>
+            <div class="field"><span>等级（按粉丝数自动）</span><div class="readonly" id="levelReal">—</div></div>
+            <div class="field"><span>人气（显示在卡面右下角）</span><div class="readonly" id="popularityReal">—</div></div>
+            <div class="field"><span>排名（纯公式）</span><div class="readonly" id="rankReal">—</div></div>
+            <div class="field span2">
+              <span>排名 / 人气口径</span>
+              <div class="readonly">档位 = f(人气)，等级 = f(粉丝数)，排名 = 1 + oR(oP(粉丝数))</div>
               <small class="hint" id="rankHint">-</small>
-            </label>
+            </div>
           </div>
 
           <div class="form-actions">
@@ -176,6 +176,13 @@
       </section>
     </main>
 
+    <footer class="page-note">
+      <strong>非官方 · 纯 AI 产物</strong>
+      本项目是对 <code>laplace.live/100bv</code> 的第三方复刻，与 100B VTubers / LAPLACE 官方没有任何关系。
+      算法来自公开前端页面和实际卡面的静态分析 / 实测推断，不是官方实现，游戏改版后可能过期；
+      全部代码由 AI 生成，未经过完整验证，按现状提供，不附带任何担保。喜欢这个游戏请直接去玩原作。
+    </footer>
+
     <div id="toast" class="toast" aria-live="polite"></div>
 
     <dialog id="recDialog" class="help-dialog">
@@ -200,12 +207,16 @@
         <ol>
           <li>把 <code>100bv-cardgen/</code> 整个目录丢到任意静态托管（GitHub Pages、Netlify、Nginx 都行）。</li>
           <li>本地预览：在该目录执行 <code>python3 -m http.server 8080</code>，打开 <code>http://localhost:8080</code>。</li>
-          <li>安装 <code>userscript/cardgen-bridge.user.js</code>（Tampermonkey / Violentmonkey）。脚本默认 <code>@match *://*/*</code>，只在带 <code>data-cardgen-app</code> 的页面启用，不会动别的网站。</li>
+          <li>安装 <code>userscript/cardgen-bridge.user.js</code>（Tampermonkey / Violentmonkey）。脚本的 <code>@match</code> 已收窄到卡面工坊页面和 <code>laplace.live/100bv</code>，不会动别的网站。</li>
           <li>脚本装好后刷新本页，右上角会显示「油猴已连接」，一键填充按钮才会出现。</li>
           <li>想从游戏同步：先在装了脚本的浏览器里打开 <code>laplace.live/100bv</code>，脚本会把存档镜像到 GM 存储；再回本页点「从游戏同步」。</li>
           <li>导出视频时不要切走标签页：录制用的是 MediaRecorder，后台标签不绘制画面。</li>
         </ol>
         <p>数据只存在浏览器 IndexedDB 和 GM 存储里；没有后端，也不会上传。</p>
+        <p class="disclaimer">
+          这是非官方的第三方复刻工具，与 100B VTubers / LAPLACE 官方无关，代码由 AI 生成、
+          不提供任何担保；游戏改版后算法可能过期。档位 / 等级 / 礼物码都是按公开页面推断的复刻，不是官方实现。
+        </p>
         <div class="inline"><button class="primary" value="close">知道了</button></div>
       </form>
     </dialog>

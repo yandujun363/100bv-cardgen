@@ -490,6 +490,41 @@ code {
   line-height: 1.6;
 }
 
+/* 非官方 / AI 产物声明 */
+.page-note {
+  position: relative;
+  z-index: 1;
+  max-width: 1240px;
+  margin: 8px auto 40px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  border: 1px dashed rgba(255, 179, 107, 0.28);
+  background: rgba(255, 179, 107, 0.05);
+  color: var(--muted-2);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.page-note strong {
+  color: rgba(255, 205, 160, 0.95);
+  margin-right: 6px;
+}
+
+.page-note code {
+  color: var(--muted);
+}
+
+.help-dialog .disclaimer {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(255, 179, 107, 0.26);
+  background: rgba(255, 179, 107, 0.05);
+  color: var(--muted-2);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
 /* ------------------------------------------------------------------ 面板 */
 
 .panel {
