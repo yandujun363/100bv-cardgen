@@ -175,7 +175,7 @@ python3 -m http.server 8080   # 打开 http://localhost:8080
 ## 字体与许可
 
 - `js/`、`css/`、`index.html`、`userscript/` 这些代码**不附许可证**：这是非官方复刻 + AI 产物，
-  原本的 `LICENSE`（MIT）已经移除。移除许可证不代表可以无视上游游戏 / 素材 / 字体的权利。
+  无许可证不代表可以无视上游游戏 / 素材 / 字体的权利。
 - `fonts/` 下的 **Barlow Condensed** 由 Jeremy Tribby 设计，来自
   [jpt/barlow](https://github.com/jpt/barlow) / Google Fonts，采用 **SIL Open Font License 1.1**。
   因为 OFL 要求随字体保留许可文本，`fonts/OFL.txt` 会保留；来源见 `fonts/README.md`。
